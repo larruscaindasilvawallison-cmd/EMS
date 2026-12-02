@@ -394,9 +394,8 @@ tfoot td{background:var(--surface2);border-top:1px solid var(--line2)}
     <nav class="nav">
       <h4>Exportação</h4>
       <button class="ni" type="button" data-view="overview" aria-current="page"><i data-i="dashboard"></i>Overview</button>
+      <button class="ni" type="button" data-view="insights"><i data-i="chart"></i>Insights</button>
       <button class="ni" type="button" data-view="carteira"><i data-i="wallet"></i>Carteira</button>
-      <button class="ni" type="button" data-view="documentos"><i data-i="docs"></i>Documentos</button>
-      <button class="ni" type="button" data-view="certificado"><i data-i="globe"></i>Certificado de Origem</button>
       <h4>Cadastros e controles</h4>
       <button class="ni" type="button" data-view="materiais"><i data-i="tag"></i>Materiais</button>
     </nav>
@@ -592,7 +591,7 @@ async function saveFile(name,data,mime){
 }
 
 /* ---------- módulos (cada um em seu arquivo, carregado em iframe) ---------- */
-const MODS={overview:{t:'Overview',s:'Exportação',src:'overview.html',fresh:true},documentos:{t:'Documentos',s:'Exportação',src:'documentos.html',fresh:true},carteira:{t:'Carteira',s:'Exportação',src:'carteira.html'},materiais:{t:'Materiais',s:'Cadastros',src:'materiais.html'},certificado:{t:'Certificado de Origem',s:'Exportação',src:'certificado.html',fresh:true}};
+const MODS={overview:{t:'Overview',s:'Exportação',src:'overview.html',fresh:true},insights:{t:'Insights',s:'Exportação',src:'insights.html',fresh:true},carteira:{t:'Carteira',s:'Exportação',src:'carteira.html'},materiais:{t:'Materiais',s:'Cadastros',src:'materiais.html'}};
 const VIEWS={};
 const frames={};
 let lastV=null;

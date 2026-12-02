@@ -269,6 +269,29 @@ td{padding:9px 10px}
   section.card{animation-delay:.45s}
 }
 
+
+/* ==========================================================================
+   OVERVIEW · análise por período (acrescentado)
+   ========================================================================== */
+.h2{margin:0;font-size:22px;font-weight:800;letter-spacing:-.025em}
+.h2::after{content:"";display:block;width:36px;height:3px;border-radius:2px;margin-top:9px;background:linear-gradient(90deg,var(--accent-hi),var(--accent))}
+.per{display:flex;flex-direction:column;gap:18px;margin-top:10px;padding-top:26px;border-top:1px solid var(--line);scroll-margin-top:12px}
+.per .ph p{margin-top:12px}
+.pbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.pbar label{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;font-weight:700}
+.pbar select,.pbar input{font:600 12.5px var(--font);padding:6px 10px}
+.psum{font-size:12.5px;color:var(--muted)}.psum b{color:var(--ink)}
+.muted{color:var(--muted)}
+.seg{display:inline-flex}
+.seg button{border:0;border-right:1px solid var(--line);padding:7px 12px;font:600 12.5px var(--font);cursor:pointer}
+.seg button:last-child{border-right:0}
+.delta{font-weight:700;white-space:nowrap}.delta.up{color:var(--good)}.delta.dn{color:var(--bad)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+svg .clk{cursor:pointer}
+svg .lab{font-size:11px}
+
+#per .kpi .v{font-size:20px}
 </style>
 </head>
 <body>
@@ -344,6 +367,200 @@ function rowChart(data,color,fmt){   // horizontal: [{l,v,tip,c?}]
 }
 const pillOV=s=>s==='NF pendente'?'<span class="pill p-nf" title="Faturado/parcial no SAP, mas sem NF vinculada">NF pendente</span>':s==='Faturada'?'<span class="pill p-good">Faturado</span>':s==='Parcial'?'<span class="pill p-warn">Parcial</span>':'<span class="pill p-bad">Não faturado</span>';
 const ovS=o=>String(o).replace(/^0+(?=\d)/,'');
+/* ===== compartilhado: datas, períodos, agregações e gráficos (Overview + Insights) ===== */
+const pad2=n=>String(n).padStart(2,'0');
+const isoOf=d=>d.getUTCFullYear()+'-'+pad2(d.getUTCMonth()+1)+'-'+pad2(d.getUTCDate());
+const dOf=iso=>new Date(iso+'T12:00:00Z');
+const addD=(iso,n)=>{const d=dOf(iso);d.setUTCDate(d.getUTCDate()+n);return isoOf(d)};
+const mStart=iso=>iso.slice(0,7)+'-01';
+const addM=(iso,n)=>{const d=dOf(mStart(iso));d.setUTCMonth(d.getUTCMonth()+n);return isoOf(d)};
+const mEnd=iso=>{const d=dOf(addM(iso,1));d.setUTCDate(0);return isoOf(d)};
+const dd=(a,b)=>Math.round((dOf(a)-dOf(b))/864e5);
+const wkStart=iso=>{const d=dOf(iso);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return isoOf(d)};
+const dm=iso=>iso.slice(8)+'/'+iso.slice(5,7);
+const rLabel=r=>(r[0].slice(8)==='01'&&mEnd(r[0])===r[1]&&r[0].slice(0,7)===r[1].slice(0,7))?mlab(r[0].slice(0,7)):fd(r[0])+' – '+fd(r[1]);
+const monthsBetween=(a,b)=>{const o=[];for(let x=mStart(a);x<=b;x=addM(x,1))o.push(x.slice(0,7));return o};
+function presetRange(k,anchor,minD,maxD){
+  const ms=mStart(anchor),me=mEnd(anchor);
+  switch(k){
+    case 'mes':return [ms,me];
+    case 'mant':{const p=addM(ms,-1);return [p,mEnd(p)]}
+    case '3m':return [addM(ms,-2),me];
+    case '6m':return [addM(ms,-5),me];
+    case '12m':return [addM(ms,-11),me];
+    case 'ano':return [anchor.slice(0,4)+'-01-01',anchor.slice(0,4)+'-12-31'];
+    default:return [minD||ms,maxD||me];
+  }
+}
+function prevRange(r,anchor){
+  const f=r[0],t=r[1];let pf,pt;
+  if(f.slice(8)==='01'&&t===mEnd(t)){const n=(+t.slice(0,4)-+f.slice(0,4))*12+(+t.slice(5,7)-+f.slice(5,7))+1;pf=addM(f,-n);pt=mEnd(addM(pf,n-1))}
+  else{const n=dd(t,f)+1;pf=addD(f,-n);pt=addD(f,-1)}
+  if(t>anchor&&anchor>=f){const cut=addD(pf,dd(anchor,f));if(cut<pt)pt=cut}   // período em andamento: compara os mesmos dias
+  return [pf,pt];
+}
+const gran=r=>{const n=dd(r[1],r[0])+1;return n<=45?'d':n<=130?'w':'m'};
+const bKey=(dt,g)=>g==='d'?dt:g==='w'?wkStart(dt):dt.slice(0,7);
+function bKeys(r,g,anchor){
+  const t=r[1]>anchor?anchor:r[1],out=[];
+  if(g==='d'){for(let x=r[0];x<=t;x=addD(x,1))out.push(x)}
+  else if(g==='w'){for(let x=wkStart(r[0]);x<=t;x=addD(x,7))out.push(x)}
+  else{for(let x=mStart(r[0]);x<=t;x=addM(x,1))out.push(x.slice(0,7))}
+  return out;
+}
+const bLab=(k,g)=>g==='m'?mlab(k):dm(k);
+const bFull=(k,g)=>g==='m'?mlab(k):g==='w'?'semana de '+fd(k):fd(k);
+function tot(list){
+  const nfs=new Set(),cl=new Set(),sk=new Set();let usd=0,brl=0,q=0;
+  for(const n of list){usd+=n.usd;brl+=n.brl;q+=n.q;nfs.add(n.nf);cl.add(n.cli);sk.add(n.mat)}
+  return {usd,brl,q,nfs:nfs.size,cli:cl.size,sku:sk.size,ticket:nfs.size?usd/nfs.size:0,taxa:usd?brl/usd:0};
+}
+function agg(list,kf){
+  const m=new Map();
+  for(const n of list){
+    const k=kf(n);let o=m.get(k);
+    if(!o){o={k,usd:0,brl:0,q:0,nfs:new Set(),skus:new Set(),clis:new Set(),ovs:new Set(),first:n.dt,last:n.dt,desc:n.desc,cli:n.cli,mat:n.mat};m.set(k,o)}
+    o.usd+=n.usd;o.brl+=n.brl;o.q+=n.q;o.nfs.add(n.nf);o.skus.add(n.mat);o.clis.add(n.cli);o.ovs.add(n.ov);
+    if(n.dt<o.first)o.first=n.dt;if(n.dt>o.last)o.last=n.dt;
+  }
+  return m;
+}
+function dlt(a,b,inv){
+  if(!b)return '<span class="delta">—</span>';
+  const p=(a-b)/Math.abs(b),up=p>=0,good=inv?!up:up;
+  return '<span class="delta '+(good?'up':'dn')+'">'+(up?'▲ ':'▼ ')+Math.abs(p*100).toFixed(1).replace('.',',')+'%</span>';
+}
+const pct=(v,d)=>(v==null||!isFinite(v))?'—':(v*100).toFixed(d==null?1:d).replace('.',',')+'%';
+const cut=(s,n)=>{s=String(s==null?'':s);return s.length>n?s.slice(0,n-1)+'…':s};
+// ---- gráficos SVG (barras de ponta arredondada, grade discreta, dicas por data-tip)
+function cCol(data,o){
+  o=o||{};
+  const W=o.W||520,H=o.H||220,L=46,R=o.line?40:8,T=16,B=26,iw=W-L-R,ih=H-T-B,n=Math.max(data.length,1),fmt=o.fmt||fk;
+  const mx=nice(Math.max(...data.map(d=>Math.max(d.v,0)),1)),slot=iw/n,bw=Math.max(2,Math.min(o.maxBw||34,slot*.62));
+  let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'Gráfico')+'">';
+  for(let i=0;i<=4;i++){const y=T+ih-ih*i/4;s+='<line class="gl" x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end">'+fmt(mx*i/4)+'</text>';if(o.line)s+='<text x="'+(W-R+6)+'" y="'+(y+4)+'">'+(i*25)+'%</text>'}
+  const every=Math.max(1,Math.ceil(n*(o.lw||42)/iw)),showV=n<=(o.maxVal||14);
+  data.forEach((d,i)=>{
+    const cx=L+slot*(i+.5),h=ih*Math.max(d.v,0)/mx,x=cx-bw/2,y=T+ih-h,r=Math.min(4,h/2);
+    s+='<g class="bar'+(d.k!=null?' clk':'')+'" tabindex="0"'+(d.k!=null?' data-k="'+esc(d.k)+'"':'')+' data-tip="'+esc(d.tip||'')+'"><rect x="'+(cx-slot/2)+'" y="'+T+'" width="'+slot+'" height="'+ih+'" fill="transparent"/>'+
+     (h>0?'<path d="M'+x+' '+(T+ih)+'V'+(y+r)+'a'+r+' '+r+' 0 0 1 '+r+' -'+r+'h'+(bw-2*r)+'a'+r+' '+r+' 0 0 1 '+r+' '+r+'V'+(T+ih)+'z" fill="'+(d.c||o.color||'var(--accent)')+'"/>':'')+'</g>';
+    if(showV&&d.v>0)s+='<text class="val" x="'+cx+'" y="'+(y-4)+'" text-anchor="middle" style="font-size:10px">'+fmt(d.v)+'</text>';
+    if(i%every===0)s+='<text x="'+cx+'" y="'+(H-8)+'" text-anchor="middle">'+esc(d.l)+'</text>';
+  });
+  if(o.line&&o.line.length){
+    const pts=o.line.map((v,i)=>[L+slot*(i+.5),T+ih-ih*Math.min(1,Math.max(0,v))]);
+    s+='<path d="M'+pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')+'" fill="none" stroke="var(--warn)" stroke-width="2"/>'+pts.map(p=>'<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="2.6" fill="var(--warn)"/>').join('');
+  }
+  return s+'</svg>';
+}
+function cRow(data,o){
+  o=o||{};
+  const rowH=o.rowH||28,W=o.W||520,L=o.L||170,R=62,H=data.length*rowH+4,iw=W-L-R,mx=Math.max(...data.map(d=>Math.max(d.v,0)),1),fmt=o.fmt||fk,ch=Math.floor(L/6.4);
+  let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'Gráfico')+'">';
+  data.forEach((d,i)=>{
+    const y=i*rowH+2,w=Math.max(d.v>0?3:0,iw*Math.max(d.v,0)/mx),r=Math.min(4,w/2);
+    s+='<g class="bar'+(d.k!=null?' clk':'')+'" tabindex="0"'+(d.k!=null?' data-k="'+esc(d.k)+'"':'')+' data-tip="'+esc(d.tip||'')+'"><rect x="0" y="'+y+'" width="'+W+'" height="'+rowH+'" fill="transparent"/>'+
+     '<text class="lab" x="'+(L-8)+'" y="'+(y+rowH/2+4)+'" text-anchor="end">'+esc(cut(d.l,ch))+'</text>'+
+     (w>0?'<path d="M'+L+' '+(y+5)+'H'+(L+w-r)+'a'+r+' '+r+' 0 0 1 '+r+' '+r+'V'+(y+rowH-5-r)+'a'+r+' '+r+' 0 0 1 -'+r+' '+r+'H'+L+'z" fill="'+(d.c||o.color||'var(--accent)')+'"/>':'')+
+     '<text class="val" x="'+(L+w+6)+'" y="'+(y+rowH/2+4)+'">'+fmt(d.v)+'</text></g>';
+  });
+  return s+'</svg>';
+}
+function cLine(labels,series,o){
+  o=o||{};
+  const W=o.W||520,H=o.H||220,L=46,R=14,T=14,B=26,iw=W-L-R,ih=H-T-B,n=labels.length,fmt=o.fmt||fk;
+  const mx=nice(Math.max(...series.flatMap(s=>s.v.map(x=>x==null?0:x)),1));
+  const X=i=>n<=1?L+iw/2:L+iw*i/(n-1),Y=v=>T+ih-ih*Math.max(v,0)/mx;
+  let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'Gráfico')+'">';
+  for(let i=0;i<=4;i++){const y=T+ih-ih*i/4;s+='<line class="gl" x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end">'+fmt(mx*i/4)+'</text>'}
+  const every=Math.max(1,Math.ceil(n*(o.lw||42)/iw));
+  labels.forEach((l,i)=>{if(i%every===0)s+='<text x="'+X(i)+'" y="'+(H-8)+'" text-anchor="middle">'+esc(l)+'</text>'});
+  series.forEach(se=>{
+    const pts=se.v.map((v,i)=>v==null?null:[X(i),Y(v)]);
+    let d='',pen=false;pts.forEach(p=>{if(!p){pen=false;return}d+=(pen?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1);pen=true});
+    s+='<path d="'+d+'" fill="none" stroke="'+se.c+'" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"'+(se.dash?' stroke-dasharray="5 4"':'')+'/>';
+    if(n<=30)pts.forEach(p=>{if(p)s+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="2.6" fill="'+se.c+'"/>'});
+  });
+  const sw=n<=1?iw:iw/(n-1);
+  labels.forEach((l,i)=>{
+    const tip='<b>'+(o.full?o.full[i]:l)+'</b>'+series.map(se=>'<br><span style="color:'+se.c+'">●</span> '+esc(se.name)+': '+(se.v[i]==null?'—':(o.tipFmt||fm)(se.v[i]))).join('');
+    s+='<rect class="bar" tabindex="0" x="'+(X(i)-sw/2)+'" y="'+T+'" width="'+sw+'" height="'+ih+'" fill="transparent" data-tip="'+esc(tip)+'"/>';
+  });
+  s+='</svg>';
+  if(series.length>1||o.legend)s+='<div class="legend">'+series.map(se=>'<span><i style="background:'+se.c+'"></i>'+esc(se.name)+'</span>').join('')+'</div>';
+  return s;
+}
+
+/* ===== Overview · análise por período (acrescentado; nada do que já existia foi alterado) ===== */
+function periodo(A,nfs){
+  const L=nfs.filter(n=>n.dt);
+  if(!L.length){
+    A.insertAdjacentHTML('beforeend','<section class="card" id="per"><h2>Análise por período</h2><div class="sub">Carregue a ZSD04 na Carteira para analisar o faturamento por período (mês, trimestre, ano ou datas livres).</div></section>');
+    return;
+  }
+  const dts=L.map(n=>n.dt).sort(),minD=dts[0],anchor=dts[dts.length-1];
+  const P={pk:'mes',r:presetRange('mes',anchor,minD,anchor)};
+  const meses=monthsBetween(minD,anchor).reverse();
+  const presets=[['mes','Mês'],['mant','Mês ant.'],['3m','3 meses'],['6m','6 meses'],['12m','12 meses'],['ano','Ano'],['tudo','Tudo']];
+  A.insertAdjacentHTML('beforeend',
+   '<section id="per" class="per"><div class="ph"><div><h2 class="h2">Análise por período</h2><p>Faturamento da ZSD04 no intervalo escolhido, comparado com o período imediatamente anterior. Os blocos acima continuam sendo a foto da Carteira.</p></div><div class="sp"></div><button class="btn" id="goI2">Ver tudo em Insights</button></div>'+
+   '<div class="pbar"><div class="seg" role="group" aria-label="Período">'+presets.map(p=>'<button type="button" data-p="'+p[0]+'">'+p[1]+'</button>').join('')+'</div>'+
+   '<label>Mês <select id="pMes"><option value="">—</option>'+meses.map(m=>'<option value="'+m+'">'+mlab(m)+'</option>').join('')+'</select></label>'+
+   '<label>De <input type="date" id="pDe" min="'+minD+'" max="'+anchor+'"></label><label>Até <input type="date" id="pAte" min="'+minD+'"></label>'+
+   '<span class="sp"></span><span class="psum" id="pSum"></span></div><div id="pvBody"></div></section>');
+  const body=$('#pvBody');
+  function draw(){
+    const r=P.r,pr=prevRange(r,anchor),inR=(d,x)=>d>=x[0]&&d<=x[1];
+    const cur=L.filter(n=>inR(n.dt,r)),prv=L.filter(n=>inR(n.dt,pr));
+    const T=tot(cur),Q=tot(prv),partial=r[1]>anchor;
+    document.querySelectorAll('.pbar [data-p]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===P.pk)));
+    $('#pDe').value=r[0];$('#pAte').value=r[1];$('#pAte').max=r[1]>anchor?r[1]:anchor;
+    const isMes=r[0].slice(8)==='01'&&mEnd(r[0])===r[1]&&r[0].slice(0,7)===r[1].slice(0,7);
+    $('#pMes').value=isMes&&meses.includes(r[0].slice(0,7))?r[0].slice(0,7):'';
+    $('#pSum').innerHTML='<b>'+rLabel(r)+'</b> · comparado com '+rLabel(pr)+(partial?' <span class="muted">(mesmos dias, dados até '+fd(anchor)+')</span>':'');
+    if(!cur.length){body.innerHTML='<div class="card empty"><b>Sem NFs neste período</b>Escolha outro mês ou intervalo. Há NFs de '+fd(minD)+' a '+fd(anchor)+'.</div>';return}
+    const kp=(l,v,n,cls)=>'<div class="kpi'+(cls?' '+cls:'')+'"><div class="l">'+l+'</div><div class="v">'+v+'</div><div class="n">'+n+'</div></div>';
+    let h='<section class="kpis">'+
+      kp('Faturado no período','<small>USD</small>'+fm(T.usd),'vs. anterior '+dlt(T.usd,Q.usd)+(Q.usd?' · USD '+fk(Q.usd):''),'acc')+
+      kp('Faturado em R$','<small>R$</small>'+fm(T.brl),'taxa média '+(T.taxa?T.taxa.toFixed(4).replace('.',','):'—')+' · '+dlt(T.brl,Q.brl))+
+      kp('NFs emitidas',ni.format(T.nfs),'vs. anterior '+dlt(T.nfs,Q.nfs)+(Q.nfs?' · '+Q.nfs+' NFs':''))+
+      kp('Ticket médio por NF','<small>USD</small>'+fm(T.ticket),'vs. anterior '+dlt(T.ticket,Q.ticket))+
+      kp('Clientes atendidos',ni.format(T.cli),'vs. anterior '+dlt(T.cli,Q.cli)+' · '+T.sku+' SKUs')+
+    '</section>';
+    // faturamento por bucket
+    const g=gran(r),keys=bKeys(r,g,anchor),bm=agg(cur,n=>bKey(n.dt,g));
+    const cols=keys.map(k=>{const o=bm.get(k);return {l:bLab(k,g),v:o?o.usd:0,tip:'<b>'+bFull(k,g)+'</b><br>USD '+fm(o?o.usd:0)+'<br>R$ '+fm(o?o.brl:0)+'<br>'+(o?o.nfs.size:0)+' NFs'}});
+    // acumulado atual × anterior (por posição no período)
+    const pk=bKeys(pr,g,pr[1]),pm=agg(prv,n=>bKey(n.dt,g));
+    const cum=(ks,m)=>{let a=0;return ks.map(k=>{const o=m.get(k);a+=o?o.usd:0;return a})};
+    const c1=cum(keys,bm),c2=cum(pk,pm),nn=Math.max(keys.length,1);
+    const ser=[{name:rLabel(r),c:'var(--accent)',v:c1}];
+    if(Q.usd)ser.push({name:rLabel(pr),c:'var(--idle)',dash:true,v:Array.from({length:nn},(_,i)=>i<c2.length?c2[i]:(c2.length?c2[c2.length-1]:null))});
+    const ca=agg(cur,n=>n.cli),top=[...ca.values()].sort((a,b)=>b.usd-a.usd),t8=top.slice(0,8),outro=top.slice(8).reduce((t,x)=>t+x.usd,0);
+    const cd=t8.map(o=>({l:o.k,v:o.usd,tip:'<b>'+esc(o.k)+'</b><br>USD '+fm(o.usd)+' ('+pct(T.usd?o.usd/T.usd:0,0)+')<br>'+o.nfs.size+' NFs · '+o.skus.size+' SKUs'}));
+    if(outro>0)cd.push({l:'Outros ('+(top.length-8)+')',v:outro,c:'var(--idle)',tip:'<b>Outros clientes</b><br>USD '+fm(outro)});
+    const sa=[...agg(cur,n=>n.mat).values()].sort((a,b)=>b.usd-a.usd).slice(0,8);
+    const sd=sa.map(o=>({l:o.k+' · '+o.desc,v:o.usd,tip:'<b>'+esc(o.k)+'</b> '+esc(o.desc)+'<br>USD '+fm(o.usd)+' · '+fq(o.q)+' un.<br>'+o.clis.size+' clientes'}));
+    h+='<section class="grid">'+
+      '<div class="card"><h2>Faturamento no período</h2><div class="sub">USD por '+(g==='d'?'dia':g==='w'?'semana':'mês')+', data de emissão da NF</div>'+cCol(cols,{label:'Faturamento no período'})+'</div>'+
+      '<div class="card"><h2>Acumulado no período</h2><div class="sub">USD acumulado'+(Q.usd?', contra o período anterior':'')+'</div>'+cLine(keys.map(k=>bLab(k,g)),ser,{full:keys.map(k=>bFull(k,g)),label:'Acumulado'})+'</div>'+
+      '<div class="card"><h2>Clientes no período</h2><div class="sub">USD faturado e participação (top 8)</div>'+cRow(cd,{label:'Clientes no período'})+'</div>'+
+      '<div class="card"><h2>SKUs mais faturados</h2><div class="sub">USD no período (top 8)</div>'+cRow(sd,{label:'SKUs no período',L:200})+'</div>'+
+    '</section>';
+    const nl=[...agg(cur,n=>n.nf).values()].sort((a,b)=>b.usd-a.usd).slice(0,10);
+    h+='<section class="card"><h2>Maiores NFs do período</h2><div class="sub">Top 10 por valor em USD</div><div class="tablebox"><table><thead><tr><th class="l">NF</th><th>Data</th><th class="l">Cliente</th><th>OVs</th><th>Itens</th><th>USD</th><th>R$</th><th>Taxa</th></tr></thead><tbody>'+
+      nl.map(o=>{const itens=cur.filter(n=>n.nf===o.k).length;return '<tr><td class="l">'+esc(o.k)+'</td><td>'+fd(o.last)+'</td><td class="l cli" title="'+esc(o.cli)+'">'+esc(o.cli)+'</td><td>'+[...o.ovs].map(ovS).join(', ')+'</td><td>'+itens+'</td><td>'+fm(o.usd)+'</td><td>'+fm(o.brl)+'</td><td>'+(o.usd?(o.brl/o.usd).toFixed(4).replace('.',','):'')+'</td></tr>'}).join('')+'</tbody></table></div></section>';
+    body.innerHTML=h;bindTips(body);
+  }
+  const set=(pk,r)=>{P.pk=pk;P.r=r;draw()};
+  document.querySelectorAll('.pbar [data-p]').forEach(b=>b.onclick=()=>set(b.dataset.p,presetRange(b.dataset.p,anchor,minD,anchor)));
+  $('#pMes').onchange=e=>{const m=e.target.value;if(m)set('x',[m+'-01',mEnd(m+'-01')])};
+  const dr=()=>{const f=$('#pDe').value,t=$('#pAte').value;if(f&&t&&f<=t)set('x',[f,t])};
+  $('#pDe').onchange=dr;$('#pAte').onchange=dr;
+  const gi=()=>{try{parent.location.hash='#insights'}catch(e){}};$('#goI2').onclick=gi;
+  draw();
+}
+
 async function main(){
   const [snaps,nfs]=await Promise.all([idb('snaps'),idb('nfs')]);
   const A=$('#app');
@@ -361,7 +578,7 @@ async function main(){
   const mk=[...fm_.keys()].sort(),last12=mk.slice(-12),mAt=mk[mk.length-1],mAnt=mk[mk.length-2];
   const cur=mAt?fm_.get(mAt):null,ant=mAnt?fm_.get(mAnt):null;
   const sub='ZSALR de '+fd(snap.date)+(dtn.length?' · NFs até '+fd(dtn[dtn.length-1]):' · sem ZSD04 carregada');
-  let h='<div class="ph"><div><h1>Overview</h1><p>'+sub+'. Dados vindos do módulo Carteira.</p></div><div class="sp"></div><button class="btn" id="goC">Abrir Carteira</button></div>';
+  let h='<div class="ph"><div><h1>Overview</h1><p>'+sub+'. Dados vindos do módulo Carteira.</p></div><div class="sp"></div><button class="btn" id="goP">Análise por período ↓</button><button class="btn" id="goI">Abrir Insights</button><button class="btn" id="goC">Abrir Carteira</button></div>';
   h+='<section class="kpis">'+
    '<div class="kpi acc"><div class="l">Valor pendente</div><div class="v"><small>USD</small>'+fm(pend)+'</div><div class="n"><b>'+abertas.length+'</b> OVs em aberto · '+rows.filter(open_).length+' linhas</div></div>'+
    '<div class="kpi"><div class="l">Pronto para faturar</div><div class="v"><small>USD</small>'+fm(pronto)+'</div><div class="n">estoque cobre '+(pend?Math.round(pronto/pend*100):0)+'% do pendente</div></div>'+
@@ -389,6 +606,9 @@ async function main(){
   h+='<section class="card"><h2>Maiores OVs em aberto</h2><div class="sub">Top 10 por valor pendente</div><div class="tablebox"><table><thead><tr><th class="l">OV</th><th class="l">Cliente</th><th>Situação</th><th>Pendente USD</th><th>Pronto p/ faturar USD</th><th>Remessa mais antiga</th><th>Atraso (dias)</th></tr></thead><tbody>'+
    topOV.map(o=>'<tr><td class="l">'+ovS(o.ov)+'</td><td class="l cli" title="'+esc(o.cli)+'">'+esc(o.cli)+'</td><td>'+pillOV(o.sit)+'</td><td>'+fm(o.val)+'</td><td>'+(o.pronto?fm(o.pronto):'')+'</td><td>'+fd(o.dr)+'</td><td class="'+(o.atraso?'late':'')+'">'+(o.atraso||'')+'</td></tr>').join('')+'</tbody></table></div></section>';
   A.innerHTML=h;bindTips(A);$('#goC').onclick=()=>{try{parent.location.hash='#carteira'}catch(e){}};
+  periodo(A,nfs);
+  $('#goI').onclick=()=>{try{parent.location.hash='#insights'}catch(e){}};
+  $('#goP').onclick=()=>{const e=$('#per');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})};
 }
 main();
 </script>
